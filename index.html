@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebCarto Studio - Tables, Axes & Single Values</title>
+  <script src="https://plot.ly"></script>
+  <style>
+    body { font-family: sans-serif; background: #141414; color: #eee; margin: 15px; }
+    .toolbar { background: #222; padding: 12px; border-radius: 6px; margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; border: 1px solid #333; }
+    button, select, input[type="file"] { background: #2563eb; color: white; border: none; padding: 8px 12px; border-radius: 4px; font-weight: bold; font-size: 13px; }
+    select { background: #333; border: 1px solid #555; }
+    .grid-layout { display: flex; gap: 20px; flex-wrap: wrap; }
+    .panel { background: #1e1e1e; padding: 15px; border-radius: 6px; border: 1px solid #333; flex: 1; min-width: 300px; }
+    table { border-collapse: collapse; width: 100%; overflow-x: auto; display: block; }
+    th, td { border: 1px solid #444; padding: 4px 6px; text-align: center; font-size: 12px; }
+    th { background: #2c2c2c; color: #bbb; }
+    td input { width: 55px; border: none; background: transparent; text-align: center; color: #000; font-weight: bold; }
+    .sv-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #333; }
+    .sv-item input { width: 80px; padding: 5px; background: #111; color: #10b981; border: 1px solid #444; text-align: right; font-weight: bold; }
+    #plot3d { width: 100%; height: 400px; }
+  </style>
+</head>
+<body>
+
+  <h2>WebCarto Studio (Compatibilité .BIN & .XDF)</h2>
+
+  <div class="toolbar">
+    <label>1. Fichier .BIN : <input type="file" id="binInput" accept=".bin"></label>
+    <label>2. Fichier .XDF : <input type="file" id="xdfInput" accept=".xdf,.xml"></label>
+    <select id="tableSelect" onchange="loadSelectedTable()"><option>-- Choisir une Table --</option></select>
+    <button onclick="applyOffset(5)">+5%</button>
+    <button onclick="applyOffset(-5)">-5%</button>
+    <button onclick="exportBin()" style="background:#10b981;">Exporter .BIN</button>
+  </div>
+
+  <div class="grid-layout">
+    <!-- Panneau Single Values -->
+    <div class="panel" style="max-width: 350px;">
+      <h3>Single Values (Constantes)</h3>
+      <div id="svList"><p style="color:#888; font-size:13px;">Chargez un .BIN et un .XDF pour voir les Single Values (rupteur, limiteurs...).</p></div>
+    </div>
+
+    <!-- Panneau Table 2D -->
+    <div class="panel">
+      <h3 id="tableTitle">Table 2D (Sélectionnez une table)</h3>
+      <table id="mapTable"></table>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top: 20px;">
+    <h3>Surface 3D</h3>
+    <div id="plot3d"></div>
+  </div>
+
+  <script>
+    let binBuffer = null;
+    let dataView = null;
+    let xdfTables = [];
+    let xdfConstants = [];
+    let currentTable = null;
+    let currentData = [];
+    let currentX = [];
+    let currentY = [];
+
+    // Lecture du fichier .BIN
+    document.getElementById('binInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = evt => {
+        binBuffer = evt.target.result;
+        dataView = new DataView(binBuffer);
+        refreshAll();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    // Lecture et analyse du fichier .XDF (XML TunerPro)
+    document.getElementById('xdfInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = evt => {
+        parseXDF(evt.target.result);
+        refreshAll();
+      };
+      reader.readAsText(file);
+    });
+
+    function parseXDF(xmlText) {
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(xmlText, "text/xml");
+
+      // 1. Extraction des Single Values (<XDFCONSTANT>)
+      xdfConstants = Array.from(xml.querySelectorAll('XDFCONSTANT')).map(node => {
+        const embedded = node.querySelector('EMBEDDEDDATA');
+        return {
+          title: node.querySelector('title')?.textContent || 'Constante',
+          address: parseInt(embedded?.getAttribute('mmedaddress') || '0', 16),
+          bits: parseInt(embedded?.getAttribute('mmedelementsizebits') || '8'),
+          flags: parseInt(embedded?.getAttribute('mmedtypeflags') || '0'),
+          math: node.querySelector('MATH')?.getAttribute('equation') || 'X'
+        };
+      });
+
+      // 2. Extraction des Tables (<XDFTABLE>)
+      xdfTables = Array.from(xml.querySelectorAll('XDFTABLE')).map(node => {
+        const axes = Array.from(node.querySelectorAll('XDFAXIS'));
+        const zAxis = axes.find(a => a.getAttribute('id') === 'z');
+        const xAxis = axes.find(a => a.getAttribute('id') === 'x');
+        const yAxis = axes.find(a => a.getAttribute('id') === 'y');
+        const zEmbed = zAxis?.querySelector('EMBEDDEDDATA');
+
+        return {
+          title: node.querySelector('title')?.textContent || 'Table sans nom',
+          rows: parseInt(zEmbed?.getAttribute('mmedrowcount') || '1'),
+          cols: parseInt(zEmbed?.getAttribute('mmedcolcount') || '1'),
+          address: parseInt(zEmbed?.getAttribute('mmedaddress') || '0', 16),
+          bits: parseInt(zEmbed?.getAttribute('mmedelementsizebits') || '8'),
+          flags: parseInt(zEmbed?.getAttribute('mmedtypeflags') || '0'),
+          math: zAxis?.querySelector('MATH')?.getAttribute('equation') || 'X',
+          xAxis: extractAxisInfo(xAxis),
+          yAxis: extractAxisInfo(yAxis)
+        };
+      });
+
+      const select = document.getElementById('tableSelect');
+      select.innerHTML = xdfTables.map((t, i) => `<option value="${i}">${t.title} (${t.rows}x${t.cols})</option>`).join('');
+    }
+
+    function extractAxisInfo(axisNode) {
+      if (!axisNode) return null;
+      const embed = axisNode.querySelector('EMBEDDEDDATA');
+      const labels = Array.from(axisNode.querySelectorAll('LABEL')).map(l => l.getAttribute('value'));
+      return {
+        address: embed ? parseInt(embed.getAttribute('mmedaddress') || '0', 16) : null,
+        count: parseInt(axisNode.querySelector('indexcount')?.textContent || labels.length || 1),
+        bits: parseInt(embed?.getAttribute('mmedelementsizebits') || '8'),
+        flags: parseInt(embed?.getAttribute('mmedtypeflags') || '0'),
+        math: axisNode.querySelector('MATH')?.getAttribute('equation') || 'X',
+        labels: labels
+      };
+    }
+
+    // Lecture binaire (8-bit ou 16-bit, Little/Big Endian)
+    function readRaw(addr, bits, flags) {
+      if (!dataView || addr >= dataView.byteLength) return 0;
+      const littleEndian = (flags & 0x02) !== 0; // Flag LSB first dans TunerPro
+      if (bits === 16 && addr + 1 < dataView.byteLength) return dataView.getUint16(addr, littleEndian);
+      return dataView.getUint8(addr);
+    }
+
+    function writeRaw(addr, val, bits, flags) {
+      if (!dataView || addr >= dataView.byteLength) return;
+      const littleEndian = (flags & 0x02) !== 0;
+      if (bits === 16 && addr + 1 < dataView.byteLength) dataView.setUint16(addr, Math.round(val), littleEndian);
+      else dataView.setUint8(addr, Math.round(val));
+    }
+
+    // Évaluation simple des formules mathématiques XDF (ex: X*0.75)
+    function evalMath(eq, X) {
+      try {
+        const clean = eq.replace(/[^X0-9+\-*/(). ]/gi, '');
+        return Function('X', `return ${clean}`)(X);
+      } catch { return X; }
+    }
+
+    function refreshAll() {
+      renderSingleValues();
+      if (xdfTables.length > 0) loadSelectedTable();
+    }
+
+    // Affichage et édition des Single Values
+    function renderSingleValues() {
+      const container = document.getElementById('svList');
+      if (!binBuffer || xdfConstants.length === 0) return;
+      container.innerHTML = xdfConstants.map((sv, idx) => {
+        const raw = readRaw(sv.address, sv.bits, sv.flags);
+        const realVal = +evalMath(sv.math, raw).toFixed(2);
+        return `<div class="sv-item">
+          <span title="Adresse: 0x${sv.address.toString(16)}">${sv.title}</span>
+          <input type="number" step="0.1" value="${realVal}" onchange="updateSingleValue(${idx}, this.value)">
+        </div>`;
+      }).join('');
+    }
+
+    function updateSingleValue(idx, newRealVal) {
+      const sv = xdfConstants[idx];
+      // Inversion approximative linéaire si facteur simple
+      const factor = evalMath(sv.math, 1) || 1;
+      const raw = parseFloat(newRealVal) / factor;
+      writeRaw(sv.address, raw, sv.bits, sv.flags);
+    }
+
+    // Chargement d'une table et de ses vrais axes
+    function loadSelectedTable() {
+      const idx = document.getElementById('tableSelect').value;
+      if (!binBuffer || !xdfTables[idx]) return;
+      currentTable = xdfTables[idx];
+      document.getElementById('tableTitle').textContent = currentTable.title;
+
+      // Lecture des axes X et Y (depuis le .bin ou les labels du .xdf)
+      currentX = readAxisValues(currentTable.xAxis, currentTable.cols);
+      currentY = readAxisValues(currentTable.yAxis, currentTable.rows);
+
+      // Lecture de la matrice de données Z
+      const step = currentTable.bits / 8;
+      currentData = [];
+      for (let r = 0; r < currentTable.rows; r++) {
+        let rowArr = [];
+        for (let c = 0; c < currentTable.cols; c++) {
+          let addr = currentTable.address + ((r * currentTable.cols + c) * step);
+          let raw = readRaw(addr, currentTable.bits, currentTable.flags);
+          rowArr.push(+evalMath(currentTable.math, raw).toFixed(2));
+        }
+        currentData.push(rowArr);
+      }
+      renderTableAnd3D();
+    }
+
+    function readAxisValues(axis, fallbackCount) {
+      if (!axis) return Array.from({length: fallbackCount}, (_, i) => i + 1);
+      if (axis.address && axis.address > 0) {
+        let vals = [];
+        const step = axis.bits / 8;
+        for (let i = 0; i < axis.count; i++) {
