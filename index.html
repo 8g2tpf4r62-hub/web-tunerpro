@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WebCarto Studio - Scanner Universel (.BIN)</title>
+  <title>WebCarto Studio - Scanner Universel</title>
   <script src="https://plot.ly"></script>
   <style>
     body { font-family: sans-serif; background: #121212; color: #eee; margin: 12px; }
@@ -12,7 +12,7 @@
     button, select, input { background: #2563eb; color: white; border: none; padding: 8px 10px; border-radius: 4px; font-weight: bold; font-size: 13px; }
     select, input[type="text"], input[type="number"] { background: #2a2a2a; border: 1px solid #555; color: #fff; }
     input[type="number"] { width: 65px; }
-    .badge { background: #10b981; color: #000; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+    .badge { background: #10b981; color: #000; padding: 5px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; }
     table { border-collapse: collapse; width: 100%; overflow-x: auto; display: block; margin-top: 10px; }
     th, td { border: 1px solid #444; padding: 4px; text-align: center; font-size: 12px; }
     th { background: #2c2c2c; color: #aaa; }
@@ -25,9 +25,9 @@
   <h3>WebCarto Studio — Scanner Universel (.BIN)</h3>
 
   <div class="box flex">
-    <label>Fichier .BIN : <input type="file" id="binInput" accept=".bin"></label>
+    <label>Fichier .BIN : <input type="file" id="binInput"></label>
     <span id="ecuBadge" class="badge">En attente de fichier...</span>
-    <button onclick="scanPotentialMaps()" style="background:#f59e0b; color:#000;">🔍 Re-Scanner le .BIN</button>
+    <button onclick="scanPotentialMaps()" style="background:#f59e0b; color:#000;">🔍 Re-Scanner</button>
     <button onclick="exportBin()" style="background:#10b981; color:#000;">💾 Exporter .BIN</button>
   </div>
 
@@ -38,8 +38,8 @@
     <label>Cols: <input type="number" id="colsInput" value="16" min="1" max="32"></label>
     <label>Format: 
       <select id="endianInput">
-        <option value="16LE">16-bit LoHi (Bosch)</option>
         <option value="16BE">16-bit HiLo (Siemens PPD)</option>
+        <option value="16LE">16-bit LoHi (Bosch)</option>
         <option value="8">8-bit</option>
       </select>
     </label>
@@ -49,8 +49,8 @@
 
   <div class="box flex">
     <input type="text" id="customName" placeholder="Nommer cette map (ex: Couple, Turbo...)" style="flex:1;">
-    <button onclick="saveLearnedMap()" style="background:#8b5cf6;">🧠 Mémoriser pour cet ECU</button>
-    <button onclick="searchOnlineXDF()" style="background:#0ea5e9;">🌐 Chercher XDF en ligne</button>
+    <button onclick="saveLearnedMap()" style="background:#8b5cf6;">🧠 Mémoriser</button>
+    <button onclick="searchOnlineXDF()" style="background:#0ea5e9;">🌐 Chercher XDF</button>
   </div>
 
   <div class="box">
@@ -75,15 +75,20 @@
     let foundMaps = [];
     let currentData = [];
 
-    document.getElementById('binInput').addEventListener('change', e => {
+    document.getElementById('binInput').addEventListener('change', function(e) {
       const file = e.target.files[0];
       if (!file) return;
+      document.getElementById('ecuBadge').textContent = "⏳ Lecture en cours...";
+      
       const reader = new FileReader();
-      reader.onload = evt => {
+      reader.onload = function(evt) {
         binBuffer = evt.target.result;
         dataView = new DataView(binBuffer);
         identifyECU();
         scanPotentialMaps();
+      };
+      reader.onerror = function() {
+        alert("Erreur lors de la lecture du fichier sur le téléphone.");
       };
       reader.readAsArrayBuffer(file);
     });
@@ -94,7 +99,7 @@
       for (let i = 0; i < bytes.length; i++) {
         ascii += (bytes[i] >= 32 && bytes[i] <= 126) ? String.fromCharCode(bytes[i]) : " ";
       }
-      const siemensMatch = ascii.match(/SN100[A-Z0-9]{6,8}/);
+      const siemensMatch = ascii.match(/SN100[A-Z0-9]{5,9}/);
       const vagMatch = ascii.match(/03G906[0-9]{3}[A-Z]{0,2}/);
       const boschMatch = ascii.match(/1037[0-9]{6}/);
 
@@ -103,17 +108,18 @@
         document.getElementById('endianInput').value = "16BE";
       } else if (vagMatch) {
         detectedEcuId = vagMatch[0];
+        document.getElementById('endianInput').value = "16BE";
       } else if (boschMatch) {
         detectedEcuId = "BOSCH_" + boschMatch[0];
         document.getElementById('endianInput').value = "16LE";
       } else {
         detectedEcuId = "ECU_" + binBuffer.byteLength + "B";
       }
-      document.getElementById('ecuBadge').textContent = `ECU: ${detectedEcuId} (${(binBuffer.byteLength/1024).toFixed(0)} Ko)`;
+      document.getElementById('ecuBadge').textContent = `✅ ECU: ${detectedEcuId} (${(binBuffer.byteLength/1024).toFixed(0)} Ko)`;
     }
 
     function scanPotentialMaps() {
-      if (!dataView) return;
+      if (!dataView) return alert("Chargez d'abord un fichier .bin");
       foundMaps = [];
 
       const saved = JSON.parse(localStorage.getItem("maps_" + detectedEcuId) || "[]");
@@ -150,9 +156,13 @@
       }
 
       const select = document.getElementById('mapList');
-      select.innerHTML = foundMaps.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
-      if (foundMaps.length > 0) selectFoundMap();
-      else alert("Aucune table auto-détectée. Essayez de changer le format (LoHi / HiLo) ou utilisez l'adresse manuelle.");
+      if (foundMaps.length > 0) {
+        select.innerHTML = foundMaps.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
+        selectFoundMap();
+      } else {
+        select.innerHTML = `<option>0 map auto trouvée (utilisez Addr Hex)</option>`;
+        loadManualMap();
+      }
     }
 
     function selectFoundMap() {
@@ -210,9 +220,11 @@
       }
       document.getElementById('mapTable').innerHTML = html;
 
-      Plotly.newPlot('plot3d', [{ z: currentData, type: 'surface', colorscale: 'Jet' }], {
-        margin: { l: 0, r: 0, b: 0, t: 10 }, paper_bgcolor: '#1e1e1e', font: { color: '#eee' }
-      });
+      if (typeof Plotly !== 'undefined') {
+        Plotly.newPlot('plot3d', [{ z: currentData, type: 'surface', colorscale: 'Jet' }], {
+          margin: { l: 0, r: 0, b: 0, t: 10 }, paper_bgcolor: '#1e1e1e', font: { color: '#eee' }
+        });
+      }
     }
 
     function writeCell(r, c, val) {
@@ -221,11 +233,3 @@
       const fmt = document.getElementById('endianInput').value;
       const factor = parseFloat(document.getElementById('factorInput').value) || 1;
       const byteSize = fmt === "8" ? 1 : 2;
-      const pos = addr + ((r * cols + c) * byteSize);
-      const raw = Math.round((parseFloat(val) || 0) / factor);
-
-      if (pos + byteSize <= dataView.byteLength) {
-        if (fmt === "8") dataView.setUint8(pos, raw);
-        else if (fmt === "16LE") dataView.setUint16(pos, raw, true);
-        else dataView.setUint16(pos, raw, false);
-      }
