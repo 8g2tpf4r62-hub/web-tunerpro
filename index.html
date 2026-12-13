@@ -3,67 +3,78 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WebCarto Studio - Tables, Axes & Single Values</title>
+  <title>WebCarto Studio - Scanner Universel (.BIN)</title>
   <script src="https://plot.ly"></script>
   <style>
-    body { font-family: sans-serif; background: #141414; color: #eee; margin: 15px; }
-    .toolbar { background: #222; padding: 12px; border-radius: 6px; margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; border: 1px solid #333; }
-    button, select, input[type="file"] { background: #2563eb; color: white; border: none; padding: 8px 12px; border-radius: 4px; font-weight: bold; font-size: 13px; }
-    select { background: #333; border: 1px solid #555; }
-    .grid-layout { display: flex; gap: 20px; flex-wrap: wrap; }
-    .panel { background: #1e1e1e; padding: 15px; border-radius: 6px; border: 1px solid #333; flex: 1; min-width: 300px; }
-    table { border-collapse: collapse; width: 100%; overflow-x: auto; display: block; }
-    th, td { border: 1px solid #444; padding: 4px 6px; text-align: center; font-size: 12px; }
-    th { background: #2c2c2c; color: #bbb; }
-    td input { width: 55px; border: none; background: transparent; text-align: center; color: #000; font-weight: bold; }
-    .sv-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #333; }
-    .sv-item input { width: 80px; padding: 5px; background: #111; color: #10b981; border: 1px solid #444; text-align: right; font-weight: bold; }
-    #plot3d { width: 100%; height: 400px; }
+    body { font-family: sans-serif; background: #121212; color: #eee; margin: 12px; }
+    .box { background: #1e1e1e; padding: 12px; border-radius: 6px; margin-bottom: 12px; border: 1px solid #333; }
+    .flex { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button, select, input { background: #2563eb; color: white; border: none; padding: 8px 10px; border-radius: 4px; font-weight: bold; font-size: 13px; }
+    select, input[type="text"], input[type="number"] { background: #2a2a2a; border: 1px solid #555; color: #fff; }
+    input[type="number"] { width: 65px; }
+    .badge { background: #10b981; color: #000; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+    table { border-collapse: collapse; width: 100%; overflow-x: auto; display: block; margin-top: 10px; }
+    th, td { border: 1px solid #444; padding: 4px; text-align: center; font-size: 12px; }
+    th { background: #2c2c2c; color: #aaa; }
+    td input { width: 52px; border: none; background: transparent; text-align: center; color: #000; font-weight: bold; }
+    #plot3d { width: 100%; height: 380px; }
   </style>
 </head>
 <body>
 
-  <h2>WebCarto Studio (Compatibilité .BIN & .XDF)</h2>
+  <h3>WebCarto Studio — Scanner Universel (.BIN)</h3>
 
-  <div class="toolbar">
-    <label>1. Fichier .BIN : <input type="file" id="binInput" accept=".bin"></label>
-    <label>2. Fichier .XDF : <input type="file" id="xdfInput" accept=".xdf,.xml"></label>
-    <select id="tableSelect" onchange="loadSelectedTable()"><option>-- Choisir une Table --</option></select>
-    <button onclick="applyOffset(5)">+5%</button>
-    <button onclick="applyOffset(-5)">-5%</button>
-    <button onclick="exportBin()" style="background:#10b981;">Exporter .BIN</button>
+  <div class="box flex">
+    <label>Fichier .BIN : <input type="file" id="binInput" accept=".bin"></label>
+    <span id="ecuBadge" class="badge">En attente de fichier...</span>
+    <button onclick="scanPotentialMaps()" style="background:#f59e0b; color:#000;">🔍 Re-Scanner le .BIN</button>
+    <button onclick="exportBin()" style="background:#10b981; color:#000;">💾 Exporter .BIN</button>
   </div>
 
-  <div class="grid-layout">
-    <!-- Panneau Single Values -->
-    <div class="panel" style="max-width: 350px;">
-      <h3>Single Values (Constantes)</h3>
-      <div id="svList"><p style="color:#888; font-size:13px;">Chargez un .BIN et un .XDF pour voir les Single Values (rupteur, limiteurs...).</p></div>
-    </div>
-
-    <!-- Panneau Table 2D -->
-    <div class="panel">
-      <h3 id="tableTitle">Table 2D (Sélectionnez une table)</h3>
-      <table id="mapTable"></table>
-    </div>
+  <div class="box flex">
+    <select id="mapList" onchange="selectFoundMap()" style="max-width: 260px;"><option>-- Maps détectées (0) --</option></select>
+    <label>Addr Hex: <input type="text" id="addrInput" value="0x1C0000" style="width:85px;"></label>
+    <label>Lignes: <input type="number" id="rowsInput" value="16" min="1" max="32"></label>
+    <label>Cols: <input type="number" id="colsInput" value="16" min="1" max="32"></label>
+    <label>Format: 
+      <select id="endianInput">
+        <option value="16LE">16-bit LoHi (Bosch)</option>
+        <option value="16BE">16-bit HiLo (Siemens PPD)</option>
+        <option value="8">8-bit</option>
+      </select>
+    </label>
+    <label>Facteur: <input type="number" id="factorInput" value="0.01" step="0.001"></label>
+    <button onclick="loadManualMap()">Afficher</button>
   </div>
 
-  <div class="panel" style="margin-top: 20px;">
-    <h3>Surface 3D</h3>
+  <div class="box flex">
+    <input type="text" id="customName" placeholder="Nommer cette map (ex: Couple, Turbo...)" style="flex:1;">
+    <button onclick="saveLearnedMap()" style="background:#8b5cf6;">🧠 Mémoriser pour cet ECU</button>
+    <button onclick="searchOnlineXDF()" style="background:#0ea5e9;">🌐 Chercher XDF en ligne</button>
+  </div>
+
+  <div class="box">
+    <div class="flex" style="justify-content: space-between;">
+      <strong id="currentMapTitle">Table 2D</strong>
+      <div>
+        <button onclick="modifyAll(1.05)">+5%</button>
+        <button onclick="modifyAll(0.95)">-5%</button>
+      </div>
+    </div>
+    <table id="mapTable"></table>
+  </div>
+
+  <div class="box">
     <div id="plot3d"></div>
   </div>
 
   <script>
     let binBuffer = null;
     let dataView = null;
-    let xdfTables = [];
-    let xdfConstants = [];
-    let currentTable = null;
+    let detectedEcuId = "INCONNU";
+    let foundMaps = [];
     let currentData = [];
-    let currentX = [];
-    let currentY = [];
 
-    // Lecture du fichier .BIN
     document.getElementById('binInput').addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
@@ -71,157 +82,150 @@
       reader.onload = evt => {
         binBuffer = evt.target.result;
         dataView = new DataView(binBuffer);
-        refreshAll();
+        identifyECU();
+        scanPotentialMaps();
       };
       reader.readAsArrayBuffer(file);
     });
 
-    // Lecture et analyse du fichier .XDF (XML TunerPro)
-    document.getElementById('xdfInput').addEventListener('change', e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = evt => {
-        parseXDF(evt.target.result);
-        refreshAll();
-      };
-      reader.readAsText(file);
-    });
+    function identifyECU() {
+      const bytes = new Uint8Array(binBuffer);
+      let ascii = "";
+      for (let i = 0; i < bytes.length; i++) {
+        ascii += (bytes[i] >= 32 && bytes[i] <= 126) ? String.fromCharCode(bytes[i]) : " ";
+      }
+      const siemensMatch = ascii.match(/SN100[A-Z0-9]{6,8}/);
+      const vagMatch = ascii.match(/03G906[0-9]{3}[A-Z]{0,2}/);
+      const boschMatch = ascii.match(/1037[0-9]{6}/);
 
-    function parseXDF(xmlText) {
-      const parser = new DOMParser();
-      const xml = parser.parseFromString(xmlText, "text/xml");
-
-      // 1. Extraction des Single Values (<XDFCONSTANT>)
-      xdfConstants = Array.from(xml.querySelectorAll('XDFCONSTANT')).map(node => {
-        const embedded = node.querySelector('EMBEDDEDDATA');
-        return {
-          title: node.querySelector('title')?.textContent || 'Constante',
-          address: parseInt(embedded?.getAttribute('mmedaddress') || '0', 16),
-          bits: parseInt(embedded?.getAttribute('mmedelementsizebits') || '8'),
-          flags: parseInt(embedded?.getAttribute('mmedtypeflags') || '0'),
-          math: node.querySelector('MATH')?.getAttribute('equation') || 'X'
-        };
-      });
-
-      // 2. Extraction des Tables (<XDFTABLE>)
-      xdfTables = Array.from(xml.querySelectorAll('XDFTABLE')).map(node => {
-        const axes = Array.from(node.querySelectorAll('XDFAXIS'));
-        const zAxis = axes.find(a => a.getAttribute('id') === 'z');
-        const xAxis = axes.find(a => a.getAttribute('id') === 'x');
-        const yAxis = axes.find(a => a.getAttribute('id') === 'y');
-        const zEmbed = zAxis?.querySelector('EMBEDDEDDATA');
-
-        return {
-          title: node.querySelector('title')?.textContent || 'Table sans nom',
-          rows: parseInt(zEmbed?.getAttribute('mmedrowcount') || '1'),
-          cols: parseInt(zEmbed?.getAttribute('mmedcolcount') || '1'),
-          address: parseInt(zEmbed?.getAttribute('mmedaddress') || '0', 16),
-          bits: parseInt(zEmbed?.getAttribute('mmedelementsizebits') || '8'),
-          flags: parseInt(zEmbed?.getAttribute('mmedtypeflags') || '0'),
-          math: zAxis?.querySelector('MATH')?.getAttribute('equation') || 'X',
-          xAxis: extractAxisInfo(xAxis),
-          yAxis: extractAxisInfo(yAxis)
-        };
-      });
-
-      const select = document.getElementById('tableSelect');
-      select.innerHTML = xdfTables.map((t, i) => `<option value="${i}">${t.title} (${t.rows}x${t.cols})</option>`).join('');
+      if (siemensMatch) {
+        detectedEcuId = siemensMatch[0];
+        document.getElementById('endianInput').value = "16BE";
+      } else if (vagMatch) {
+        detectedEcuId = vagMatch[0];
+      } else if (boschMatch) {
+        detectedEcuId = "BOSCH_" + boschMatch[0];
+        document.getElementById('endianInput').value = "16LE";
+      } else {
+        detectedEcuId = "ECU_" + binBuffer.byteLength + "B";
+      }
+      document.getElementById('ecuBadge').textContent = `ECU: ${detectedEcuId} (${(binBuffer.byteLength/1024).toFixed(0)} Ko)`;
     }
 
-    function extractAxisInfo(axisNode) {
-      if (!axisNode) return null;
-      const embed = axisNode.querySelector('EMBEDDEDDATA');
-      const labels = Array.from(axisNode.querySelectorAll('LABEL')).map(l => l.getAttribute('value'));
-      return {
-        address: embed ? parseInt(embed.getAttribute('mmedaddress') || '0', 16) : null,
-        count: parseInt(axisNode.querySelector('indexcount')?.textContent || labels.length || 1),
-        bits: parseInt(embed?.getAttribute('mmedelementsizebits') || '8'),
-        flags: parseInt(embed?.getAttribute('mmedtypeflags') || '0'),
-        math: axisNode.querySelector('MATH')?.getAttribute('equation') || 'X',
-        labels: labels
-      };
+    function scanPotentialMaps() {
+      if (!dataView) return;
+      foundMaps = [];
+
+      const saved = JSON.parse(localStorage.getItem("maps_" + detectedEcuId) || "[]");
+      saved.forEach(m => foundMaps.push(m));
+
+      const isBE = document.getElementById('endianInput').value === "16BE";
+
+      for (let addr = 0x10000; addr < dataView.byteLength - 600; addr += 2) {
+        let len = 0;
+        let prev = dataView.getUint16(addr, !isBE);
+        if (prev >= 400 && prev <= 1500) {
+          while (len < 16) {
+            let val = dataView.getUint16(addr + (len + 1) * 2, !isBE);
+            if (val > prev && val - prev <= 1000 && val <= 7000) {
+              prev = val;
+              len++;
+            } else break;
+          }
+          if (len >= 7 && len <= 15) {
+            let cols = len + 1;
+            let mapStart = addr + cols * 2;
+            foundMaps.push({
+              name: `Map Auto ${cols}x${cols} @ 0x${mapStart.toString(16).toUpperCase()}`,
+              addr: mapStart,
+              rows: cols,
+              cols: cols,
+              format: isBE ? "16BE" : "16LE",
+              factor: 0.01
+            });
+            addr += (cols * cols * 2);
+          }
+        }
+        if (foundMaps.length >= 120) break;
+      }
+
+      const select = document.getElementById('mapList');
+      select.innerHTML = foundMaps.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
+      if (foundMaps.length > 0) selectFoundMap();
+      else alert("Aucune table auto-détectée. Essayez de changer le format (LoHi / HiLo) ou utilisez l'adresse manuelle.");
     }
 
-    // Lecture binaire (8-bit ou 16-bit, Little/Big Endian)
-    function readRaw(addr, bits, flags) {
-      if (!dataView || addr >= dataView.byteLength) return 0;
-      const littleEndian = (flags & 0x02) !== 0; // Flag LSB first dans TunerPro
-      if (bits === 16 && addr + 1 < dataView.byteLength) return dataView.getUint16(addr, littleEndian);
-      return dataView.getUint8(addr);
+    function selectFoundMap() {
+      const m = foundMaps[document.getElementById('mapList').value];
+      if (!m) return;
+      document.getElementById('addrInput').value = "0x" + m.addr.toString(16).toUpperCase();
+      document.getElementById('rowsInput').value = m.rows;
+      document.getElementById('colsInput').value = m.cols;
+      document.getElementById('endianInput').value = m.format;
+      document.getElementById('factorInput').value = m.factor;
+      document.getElementById('currentMapTitle').textContent = m.name;
+      loadManualMap();
     }
 
-    function writeRaw(addr, val, bits, flags) {
-      if (!dataView || addr >= dataView.byteLength) return;
-      const littleEndian = (flags & 0x02) !== 0;
-      if (bits === 16 && addr + 1 < dataView.byteLength) dataView.setUint16(addr, Math.round(val), littleEndian);
-      else dataView.setUint8(addr, Math.round(val));
-    }
+    function loadManualMap() {
+      if (!dataView) return;
+      const addr = parseInt(document.getElementById('addrInput').value, 16);
+      const rows = parseInt(document.getElementById('rowsInput').value);
+      const cols = parseInt(document.getElementById('colsInput').value);
+      const fmt = document.getElementById('endianInput').value;
+      const factor = parseFloat(document.getElementById('factorInput').value) || 1;
+      const byteSize = fmt === "8" ? 1 : 2;
 
-    // Évaluation simple des formules mathématiques XDF (ex: X*0.75)
-    function evalMath(eq, X) {
-      try {
-        const clean = eq.replace(/[^X0-9+\-*/(). ]/gi, '');
-        return Function('X', `return ${clean}`)(X);
-      } catch { return X; }
-    }
-
-    function refreshAll() {
-      renderSingleValues();
-      if (xdfTables.length > 0) loadSelectedTable();
-    }
-
-    // Affichage et édition des Single Values
-    function renderSingleValues() {
-      const container = document.getElementById('svList');
-      if (!binBuffer || xdfConstants.length === 0) return;
-      container.innerHTML = xdfConstants.map((sv, idx) => {
-        const raw = readRaw(sv.address, sv.bits, sv.flags);
-        const realVal = +evalMath(sv.math, raw).toFixed(2);
-        return `<div class="sv-item">
-          <span title="Adresse: 0x${sv.address.toString(16)}">${sv.title}</span>
-          <input type="number" step="0.1" value="${realVal}" onchange="updateSingleValue(${idx}, this.value)">
-        </div>`;
-      }).join('');
-    }
-
-    function updateSingleValue(idx, newRealVal) {
-      const sv = xdfConstants[idx];
-      // Inversion approximative linéaire si facteur simple
-      const factor = evalMath(sv.math, 1) || 1;
-      const raw = parseFloat(newRealVal) / factor;
-      writeRaw(sv.address, raw, sv.bits, sv.flags);
-    }
-
-    // Chargement d'une table et de ses vrais axes
-    function loadSelectedTable() {
-      const idx = document.getElementById('tableSelect').value;
-      if (!binBuffer || !xdfTables[idx]) return;
-      currentTable = xdfTables[idx];
-      document.getElementById('tableTitle').textContent = currentTable.title;
-
-      // Lecture des axes X et Y (depuis le .bin ou les labels du .xdf)
-      currentX = readAxisValues(currentTable.xAxis, currentTable.cols);
-      currentY = readAxisValues(currentTable.yAxis, currentTable.rows);
-
-      // Lecture de la matrice de données Z
-      const step = currentTable.bits / 8;
       currentData = [];
-      for (let r = 0; r < currentTable.rows; r++) {
+      for (let r = 0; r < rows; r++) {
         let rowArr = [];
-        for (let c = 0; c < currentTable.cols; c++) {
-          let addr = currentTable.address + ((r * currentTable.cols + c) * step);
-          let raw = readRaw(addr, currentTable.bits, currentTable.flags);
-          rowArr.push(+evalMath(currentTable.math, raw).toFixed(2));
+        for (let c = 0; c < cols; c++) {
+          let pos = addr + ((r * cols + c) * byteSize);
+          let raw = 0;
+          if (pos + byteSize <= dataView.byteLength) {
+            if (fmt === "8") raw = dataView.getUint8(pos);
+            else if (fmt === "16LE") raw = dataView.getUint16(pos, true);
+            else raw = dataView.getUint16(pos, false);
+          }
+          rowArr.push(+(raw * factor).toFixed(2));
         }
         currentData.push(rowArr);
       }
       renderTableAnd3D();
     }
 
-    function readAxisValues(axis, fallbackCount) {
-      if (!axis) return Array.from({length: fallbackCount}, (_, i) => i + 1);
-      if (axis.address && axis.address > 0) {
-        let vals = [];
-        const step = axis.bits / 8;
-        for (let i = 0; i < axis.count; i++) {
+    function renderTableAnd3D() {
+      const flat = currentData.flat();
+      const min = Math.min(...flat), max = Math.max(...flat);
+      let html = '<tr><th>#</th>' + currentData[0].map((_, i) => `<th>C${i+1}</th>`).join('') + '</tr>';
+      for (let r = 0; r < currentData.length; r++) {
+        html += `<tr><th>L${r+1}</th>`;
+        for (let c = 0; c < currentData[r].length; c++) {
+          let v = currentData[r][c];
+          let ratio = max > min ? (v - min) / (max - min) : 0.5;
+          let color = `hsl(${(1 - ratio) * 240}, 85%, 60%)`;
+          html += `<td style="background:${color}"><input type="number" step="0.1" value="${v}" onchange="writeCell(${r},${c},this.value)"></td>`;
+        }
+        html += '</tr>';
+      }
+      document.getElementById('mapTable').innerHTML = html;
+
+      Plotly.newPlot('plot3d', [{ z: currentData, type: 'surface', colorscale: 'Jet' }], {
+        margin: { l: 0, r: 0, b: 0, t: 10 }, paper_bgcolor: '#1e1e1e', font: { color: '#eee' }
+      });
+    }
+
+    function writeCell(r, c, val) {
+      const addr = parseInt(document.getElementById('addrInput').value, 16);
+      const cols = parseInt(document.getElementById('colsInput').value);
+      const fmt = document.getElementById('endianInput').value;
+      const factor = parseFloat(document.getElementById('factorInput').value) || 1;
+      const byteSize = fmt === "8" ? 1 : 2;
+      const pos = addr + ((r * cols + c) * byteSize);
+      const raw = Math.round((parseFloat(val) || 0) / factor);
+
+      if (pos + byteSize <= dataView.byteLength) {
+        if (fmt === "8") dataView.setUint8(pos, raw);
+        else if (fmt === "16LE") dataView.setUint16(pos, raw, true);
+        else dataView.setUint16(pos, raw, false);
+      }
